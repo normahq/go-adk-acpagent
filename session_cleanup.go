@@ -18,31 +18,57 @@ func WithNewSessionObserver(ctx context.Context, observe func(acp.SessionId)) co
 	return context.WithValue(ctx, newSessionObserverKey{}, observe)
 }
 
+var errSessionDeleteUnsupported = errors.New("required session/delete is unsupported by the ACP provider")
+
+// CheckSessionDeletion verifies that the initialized provider supports session/delete.
+func (a *Agent) CheckSessionDeletion(ctx context.Context) error {
+	client, err := a.sessionClient(ctx)
+	if err != nil {
+		return err
+	}
+	if client.sessionCapabilities().Delete == nil {
+		return errSessionDeleteUnsupported
+	}
+	return nil
+}
+
 // CleanupSession releases an active ACP session when the provider supports
 // session/close. If deleteHistory is true, it also requires session/delete.
 func (a *Agent) CleanupSession(ctx context.Context, id acp.SessionId, deleteHistory bool) error {
 	if id == "" {
 		return errSessionIDRequired
 	}
+	client, err := a.sessionClient(ctx)
+	if err != nil {
+		return err
+	}
+	return client.cleanupSession(ctx, id, deleteHistory)
+}
+
+func (a *Agent) sessionClient(ctx context.Context) (*Client, error) {
 	select {
 	case a.initializationGate <- struct{}{}:
 	case <-ctx.Done():
-		return ctx.Err()
+		return nil, ctx.Err()
 	}
 	client := a.client
 	closed := a.closed
 	<-a.initializationGate
 
 	if closed || client == nil {
-		return errors.New("acp client is unavailable for session cleanup")
+		return nil, errors.New("acp client is unavailable for session cleanup")
 	}
-	return client.cleanupSession(ctx, id, deleteHistory)
+	return client, nil
+}
+
+func (c *Client) sessionCapabilities() acp.SessionCapabilities {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.agentCaps.SessionCapabilities
 }
 
 func (c *Client) cleanupSession(ctx context.Context, id acp.SessionId, deleteHistory bool) error {
-	c.stateMu.Lock()
-	caps := c.agentCaps.SessionCapabilities
-	c.stateMu.Unlock()
+	caps := c.sessionCapabilities()
 
 	var closeErr error
 	if caps.Close != nil {
@@ -59,7 +85,7 @@ func (c *Client) cleanupSession(ctx context.Context, id acp.SessionId, deleteHis
 		return closeErr
 	}
 	if caps.Delete == nil {
-		return errors.Join(closeErr, errors.New("required session/delete is unsupported by the ACP provider"))
+		return errors.Join(closeErr, errSessionDeleteUnsupported)
 	}
 	_, err := c.conn.UnstableDeleteSession(ctx, acp.UnstableDeleteSessionRequest{SessionId: id})
 	if err != nil {

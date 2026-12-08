@@ -45,6 +45,11 @@ func TestAgentCleanupSession(t *testing.T) {
 			}
 			defer closeTestCloser(t, a)
 
+			checkErr := a.CheckSessionDeletion(t.Context())
+			if tt.supportDelete && checkErr != nil || !tt.supportDelete && !errors.Is(checkErr, errSessionDeleteUnsupported) {
+				t.Errorf("CheckSessionDeletion error = %v, support = %t", checkErr, tt.supportDelete)
+			}
+
 			err = a.CleanupSession(t.Context(), tt.id, tt.deleteHistory)
 			if tt.wantError == "" && err != nil || tt.wantError != "" && (err == nil || !strings.Contains(err.Error(), tt.wantError)) {
 				t.Errorf("CleanupSession error = %v, want %q", err, tt.wantError)
