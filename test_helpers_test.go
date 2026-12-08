@@ -395,6 +395,18 @@ func runACPHelper(stdin *os.File, stdout *os.File) {
 					Resume: &helperSessionResumeCapabilities{},
 				}
 			}
+			if os.Getenv("GO_SUPPORT_SESSION_CLOSE") == "1" || os.Getenv("GO_SUPPORT_SESSION_DELETE") == "1" {
+				if initResp.AgentCapabilities.SessionCapabilities == nil {
+					initResp.AgentCapabilities.SessionCapabilities = &helperSessionCapabilities{}
+				}
+				caps := initResp.AgentCapabilities.SessionCapabilities
+				if os.Getenv("GO_SUPPORT_SESSION_CLOSE") == "1" {
+					caps.Close = &struct{}{}
+				}
+				if os.Getenv("GO_SUPPORT_SESSION_DELETE") == "1" {
+					caps.Delete = &struct{}{}
+				}
+			}
 			writeEnvelope(stdout, helperEnvelope{JSONRPC: "2.0", ID: msg.ID, Result: mustJSON(initResp)})
 		case acp.AgentMethodAuthenticate:
 			var req helperAuthenticateRequest
@@ -829,6 +841,19 @@ func runACPHelper(stdin *os.File, stdout *os.File) {
 			writeUpdate(stdout, req.SessionID, prefix)
 			writeUpdate(stdout, req.SessionID, responsePrompt)
 			writeEnvelope(stdout, helperEnvelope{JSONRPC: "2.0", ID: msg.ID, Result: mustJSON(helperPromptResponse{StopReason: string(acp.StopReasonEndTurn)})})
+		case acp.AgentMethodSessionClose, acp.AgentMethodSessionDelete:
+			var req struct {
+				SessionID string `json:"sessionId"`
+			}
+			must(json.Unmarshal(msg.Params, &req))
+			switch req.SessionID {
+			case "unknown":
+				writeEnvelope(stdout, helperEnvelope{JSONRPC: "2.0", ID: msg.ID, Error: &helperError{Code: -32002, Message: "unknown session"}})
+			case "broken":
+				writeEnvelope(stdout, helperEnvelope{JSONRPC: "2.0", ID: msg.ID, Error: &helperError{Code: -32603, Message: "cleanup failed"}})
+			default:
+				writeEnvelope(stdout, helperEnvelope{JSONRPC: "2.0", ID: msg.ID, Result: mustJSON(struct{}{})})
+			}
 		case acp.AgentMethodSessionCancel:
 			// Ignore in helper.
 		default:
@@ -985,6 +1010,8 @@ type helperAgentCapabilities struct {
 
 type helperSessionCapabilities struct {
 	Resume *helperSessionResumeCapabilities `json:"resume,omitempty"`
+	Close  *struct{}                        `json:"close,omitempty"`
+	Delete *struct{}                        `json:"delete,omitempty"`
 }
 
 type helperSessionResumeCapabilities struct{}
