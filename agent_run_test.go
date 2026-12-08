@@ -64,7 +64,12 @@ func TestAgentForwardsStructuredPromptAndInstructions(t *testing.T) {
 		},
 	}
 
-	got := collectFinalText(t, r.Run(t.Context(), "test-user", sess.Session.ID(), content, agent.RunConfig{}))
+	var observed acp.SessionId
+	ctx := WithNewSessionObserver(t.Context(), func(id acp.SessionId) { observed = id })
+	got := collectFinalText(t, r.Run(ctx, "test-user", sess.Session.ID(), content, agent.RunConfig{}))
+	if observed != "session-1" {
+		t.Fatalf("observed session = %q, want session-1", observed)
+	}
 	if got != "session-1:look" {
 		t.Fatalf("final text = %q, want session-1:look", got)
 	}

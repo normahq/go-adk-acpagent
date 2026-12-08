@@ -392,6 +392,10 @@ func (a *Agent) createRemoteSession(ctx adkagent.InvocationContext, logCtx conte
 		return remoteSession{}, err
 	}
 
+	if observe, ok := ctx.Value(newSessionObserverKey{}).(func(acp.SessionId)); ok && observe != nil {
+		observe(resp.SessionId)
+	}
+
 	outcome = "known_id"
 	a.logSetupPhase(setup, ctx, logger, phase, method, outcome, started, a.setupTimeout, nil)
 	phase, method, started = "post_attach_config", "session/set_config_option", time.Now()
